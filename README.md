@@ -4,7 +4,7 @@
 ![MIT](https://img.shields.io/badge/license-MIT-green)
 ![Node.js](https://img.shields.io/badge/Node.js-24%2B-green)
 
-**林雪平六家门店的每周优惠，中文 / English 双语，一键同步官网，按单价筛选值得买的食材。**
+**林雪平五家门店的每周优惠，中文 / English 双语，一键同步官网，按单价筛选值得买的食材。**
 
 [直接使用网页版](https://ryd-weekly-deals.shadyloom16.chatgpt.site) · [English website](https://ryd-weekly-deals.shadyloom16.chatgpt.site/?lang=en) · [部署指南](docs/DEPLOYMENT.md) · [参与贡献](CONTRIBUTING.md)
 
@@ -12,7 +12,7 @@
 
 ## 功能
 
-- 汇总 Hemköp Linköping Ryd（4193）、Willys Linköping Tornby（2298）、Willys Linköping Skäggetorp（2178）的门店官网优惠；新增 Maxi ICA Stormarknad Linköping、Lidl Linköping（Järdalavägen 1）的商品优惠，以及 City Gross Linköping Tornby 宣传册内的商品优惠。
+- 汇总 Hemköp Linköping Ryd（4193）、Willys Linköping Tornby（2298）、Willys Linköping Skäggetorp（2178）的门店官网优惠；并汇总 Lidl Linköping（Järdalavägen 1）的商品优惠，以及 City Gross Linköping Tornby 宣传册内的商品优惠。
 - 公开网页免登录；任何人点击“从官网更新”，云端抓取、翻译并保存，访客共享最新数据。无需维护者电脑开机。
 - 中文、英语与瑞典语原文对照。会员价、凑单、数量、押金、限购及有效日期单独标注。
 - 按官方单价和节省金额给出可解释建议；同款 Willys 优惠合并，购物清单和偏好保存在各自浏览器。
@@ -62,7 +62,7 @@ wrangler.jsonc       自行部署到 Cloudflare 的配置示例
 
 ## English
 
-A bilingual grocery-deals website for six stores in Linköping, Sweden. Visitors can sync official offers in the cloud without an account or the maintainer's computer. It includes Chinese / English translations, Swedish originals, clear membership and purchase conditions, official images, shopping lists, and explainable unit-price recommendations.
+A bilingual grocery-deals website for five stores in Linköping, Sweden. Visitors can sync official offers in the cloud without an account or the maintainer's computer. It includes Chinese / English translations, Swedish originals, clear membership and purchase conditions, official images, shopping lists, and explainable unit-price recommendations.
 
 **Run locally:** install Node.js 24+, clone or unzip, run `npm ci` followed by `npm run dev`, then open http://127.0.0.1:8787. The lockfile pins the PDF parser and build dependencies. Local data is held in memory; dated snapshots are labelled when collection fails. For hosting, use your own Worker / Site with an R2 binding named `BUCKET`; see [deployment instructions](docs/DEPLOYMENT.md). Static GitHub Pages alone cannot run the collector.
 
@@ -78,11 +78,10 @@ Code and authored translations are MIT licensed. Retailer images, trademarks and
 
 ## 新增来源的范围 / Additional-source scope
 
-- **ICA Maxi Linköping**：核实门店 1003823 / 8900；标注 ICA Stammis 会员价。官网没有开始日期时，仅展示“官网当前列出”与截止日期。没有明确金额的百分比或买二付一活动不自动计算价格。
 - **Lidl Linköping**：核实 Järdalavägen 1；采集官网各区域同价且当前有效的活动，标注 Lidl Plus 价，不推断地区不同价或个人券。
 - **City Gross Tornby**：核实 168 / 3231；自动下载门店宣传册的公开 PDF，按文字位置解析商品、价格、组合价、会员条件和页码；过滤被新版画面遮住的旧排版。保留完整宣传册入口。每百克报价统一换算为每公斤；百分比折扣不会当作商品售价。
 
-All six sources use the public cloud sync button. ICA and Lidl supply product offers; City Gross product offers are parsed from public official PDFs, with page references and full leaflet links. ICA start dates are not inferred. Lidl regional price differences and personal coupons are excluded. Leaflet publication dates are distinguished from offer-validity dates.
+All five sources use the public cloud sync button. Lidl supplies product offers; City Gross product offers are parsed from public official PDFs, with page references and full leaflet links. Lidl regional price differences and personal coupons are excluded. Leaflet publication dates are distinguished from offer-validity dates.
 
 有问题或建议，可以发邮件给我：**wwwzyccc7@gmail.com**。Questions or suggestions: **wwwzyccc7@gmail.com**.
 

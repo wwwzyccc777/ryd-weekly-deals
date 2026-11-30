@@ -1,11 +1,13 @@
 // Visitors can ask the server to fetch fixed official sources, never upload data.
 const UPDATE_COOLDOWN=10*60*1000;
 const UPDATE_LEASE=5*60*1000;
+const updateScope=()=>STORES.map(store=>store.id).join(',');
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
 async function readObject(env,key){const o=await env.BUCKET.get(key);return o?o.json():null;}
 async function writeObject(env,key,value){await env.BUCKET.put(key,JSON.stringify(value),{httpMetadata:{contentType:'application/json'}});}
 export async function updateStatus(env){
- const saved=await readObject(env,'updates/current.json');
+ const record=await readObject(env,'updates/current.json');
+ const saved=record?.scope===updateScope()?record:null;
  const expiresAt=Date.parse(saved?.startedAt)+UPDATE_LEASE;
  // A killed Worker may never reach its catch/finally. Derive the status
  // without writing over a newer job or extending the source cooldown.
@@ -13,7 +15,12 @@ export async function updateStatus(env){
   ?{...saved,state:'timed_out',completedAt:new Date(expiresAt).toISOString()}:saved;
  return {job,mode:'cloud',cooldownSeconds:job?.requestedAt?Math.max(0,Math.ceil((Date.parse(job.requestedAt)+UPDATE_COOLDOWN-Date.now())/1000)):0};
 }
-export async function publicUpdate(request,env){
+export async function publicUpdate(request,env,ctx){
+ const result=runPublicUpdate(request,env);
+ if(request.method==='POST'&&env.BUCKET)ctx?.waitUntil?.(result.then(()=>{},()=>{}));
+ return result;
+}
+async function runPublicUpdate(request,env){
  if(!env.BUCKET){
   if(request.method==='GET')return json({job:null,mode:'local',cooldownSeconds:0});
   if(request.method!=='POST')return json({error:'Method not allowed'},405);
@@ -34,7 +41,7 @@ export async function publicUpdate(request,env){
  if(oldLock){const existing=await oldLock.json();if(Date.now()-existing.time<UPDATE_LEASE)return json({...await updateStatus(env),reused:true});}
  const lock=await env.BUCKET.put(lockKey,JSON.stringify({time:Date.now()}),{onlyIf:oldLock?{etagMatches:oldLock.etag}:new Headers({'If-None-Match':'*'})});
  if(!lock)return json({...await updateStatus(env),reused:true});
- const next={id:crypto.randomUUID(),state:'processing',requestedAt:new Date().toISOString(),startedAt:new Date().toISOString(),completedAt:null,error:null,changed:null};
+ const next={scope:updateScope(),id:crypto.randomUUID(),state:'processing',requestedAt:new Date().toISOString(),startedAt:new Date().toISOString(),completedAt:null,error:null,changed:null};
  try{
   // Recheck after acquiring the lock in case another worker has just finished.
   const latest=await updateStatus(env);if(latest.cooldownSeconds>0)return json({...latest,reused:true});

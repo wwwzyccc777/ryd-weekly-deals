@@ -7,20 +7,6 @@ async function sourceJSON(url,headers={}){return JSON.parse(await sourceText(url
 export function decodeHTML(s){return String(s||'').replace(/&(#x[\da-f]+|#\d+|quot|apos|amp|lt|gt|nbsp|ouml|auml|aring|Ouml|Auml|Aring);/gi,(all,key)=>{if(key[0]==='#'){const n=key[1].toLowerCase()==='x'?parseInt(key.slice(2),16):Number(key.slice(1));return n>0&&n<=0x10ffff?String.fromCodePoint(n):all;}return ({quot:'"',apos:"'",amp:'&',lt:'<',gt:'>',nbsp:' ',ouml:'ö',auml:'ä',aring:'å',Ouml:'Ö',Auml:'Ä',Aring:'Å'})[key]||all;});}
 const plain=s=>decodeHTML(String(s||'').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim();
 function mapped(name,brand,size,description,p,image=''){return {name,manufacturer:brand,displayVolume:size,image:{url:image},potentialPromotions:[{name,description,weightVolume:size,...p}]};}
-export function parseICA(html,store){
- const m=html.match(/window\.__INITIAL_DATA__\s*=\s*([\s\S]*?)<\/script>/);if(!m)throw Error('ICA 官方优惠格式已变化');
- // The SSR state is JSON with two inert placeholders. Parse data, never run JavaScript.
- const state=JSON.parse(m[1].trim().replace(/;$/,'').replace(/"(?:\\.|[^"\\])*"|undefined|new Map\(\[\]\)/g,v=>v==='undefined'||v==='new Map([])'?'null':v));
- const identity=state.generic?.headerData?.store;if(identity?.name!==store.officialName||String(identity.accountNumber)!==store.id)throw Error('ICA 门店身份不匹配');
- const offers=state.offers?.weeklyOffers;if(!Array.isArray(offers)||!offers.length)throw Error('ICA 没有返回门店优惠');
- return {results:offers.filter(x=>x.stores?.some(s=>String(s.BMSStoreId)==='8900'&&s.storeInd===true)).map(x=>{
-  const d=x.details||{},m=x.parsedMechanics||{},local=x.stores.find(s=>String(s.BMSStoreId)==='8900'),fixed=m.benefitType==='FIXED'&&m.type==='Standard',price=fixed?num(m.value2):null,quantity=Math.max(1,num(m.quantity)||1),perKg=/\/kg\b/i.test(m.value4||d.mechanicInfo||'');
-  const reference=/^\d+[,.]?\d*$/.test(String(local.regularPrice))?num(local.regularPrice):null;
-  const saving=fixed&&!perKg&&reference>price/quantity?reference-price/quantity:null;
-  const image=x.eans?.[0]?.image||'';
-  return mapped(d.name,d.brand,d.packageInformation,[d.customerInformation,d.disclaimer,x.condition,x.restriction].filter(Boolean).join(' · '),{code:String(x.id),price,priceUnknown:price===null,qualifyingCount:quantity,rewardLabel:d.mechanicInfo,comparePrice:x.comparisonPrice,startDate:x.validFrom||null,endDate:x.validTo,currentListing:true,savingsBasis:'regular',savePrice:saving!==null?'Spara '+(saving*quantity).toFixed(2)+' kr':'',campaignType:x.traits?.includes('Stammis')?'LOYALTY':'PUBLIC',redeemLimit:/Max\s+(\d+)/i.test(x.restriction||'')?Number(x.restriction.match(/Max\s+(\d+)/i)[1]):null,redeemLimitLabel:x.restriction,conditionLabel:x.condition,providerCategory:/Hem & fritid/.test(x.category?.articleGroupName)?'其他':/Hälsa & skönhet/.test(x.category?.articleGroupName)?'日用':/Frukt & Grönt/.test(x.category?.articleGroupName)?'蔬果':null},image);
- })};
-}
 function dayOf(value){if(!value)return null;if(typeof value==='number')value=new Date(value*1000);const d=new Date(value);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm'}).format(d):null;}
 export function parseLidl(html){const products=[];for(const m of html.matchAll(/data-grid-data="([^"]+)"/g)){try{const x=JSON.parse(decodeHTML(m[1]));if(x.productId&&x.keyfacts)products.push(x);}catch{throw Error('Lidl 官方商品格式已变化');}}return products;}
 export function adaptLidl(products,store){
@@ -91,37 +77,7 @@ async function cityImageResponse(request,env){
   return new Response(request.method==='HEAD'?null:image,{headers:cityImageHeaders});
  }catch{return new Response('Leaflet image temporarily unavailable',{status:502,headers:{'Cache-Control':'no-store'}});}
 }
-// This edition feed is linked from the official ICA Linköping store page.
-export async function fetchICALeaflet(store, date=today()){
- const response=await sourceJSON('https://api.e-magin.se/api/fusion/def/latestpaper/v3930gt1');
- const title=response.titles?.find(t=>t.id==='v3930gt1');
- const edition=title?.papers?.[0];
- if(!title||!edition||!/^\w{8}$/.test(edition.id))throw Error('Missing ICA leaflet edition');
- const shop=new URL(title.logoUrl);
- if(shop.origin!=='https://handlaprivatkund.ica.se'||shop.pathname!=='/stores/'+store.id+'/')throw Error('ICA leaflet store identity mismatch');
-
- const monday=new Date(date+'T00:00:00Z');
- monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));
- const thursday=new Date(monday);thursday.setUTCDate(monday.getUTCDate()+3);
- const year=thursday.getUTCFullYear();
- const week=Math.ceil(((thursday-Date.UTC(year,0,1))/86400000+1)/7);
- if(edition.name!==week+'/'+year)throw Error('ICA leaflet is not from the current week');
- const sunday=new Date(monday);sunday.setUTCDate(monday.getUTCDate()+6);
- return {title:'ICA · '+edition.name,url:'https://www.e-magin.se/paper/'+edition.id+'/paper/1',start:monday.toISOString().slice(0,10),end:sunday.toISOString().slice(0,10)};
-}
-
 export async function fetchOfficialRaw(store){
- if(store.provider==='ica'){
-  // The public website uses BMS 8900, not the account number 1003823.
-  // Its anonymous token stays server-side and is never persisted.
-  try{
-   const token=await sourceJSON(store.host+'/e11/public-access-token');
-   if(token.isAnonymous!==true||typeof token.publicAccessToken!=='string')throw Error('ICA anonymous token unavailable');
-   const offers=await sourceJSON('https://apim-pub.gw.ica.se/sverige/digx/offerreader/v1/offers/store/8900',{Authorization:'Bearer '+token.publicAccessToken});
-   if(!Array.isArray(offers)||!offers.length||!offers.every(x=>x.stores?.some(s=>String(s.BMSStoreId)==='8900'&&s.storeMarketingName===store.officialName)))throw Error('ICA store offers identity mismatch');
-   return parseICA('<script>window.__INITIAL_DATA__ = '+JSON.stringify({generic:{headerData:{store:{name:store.officialName,accountNumber:store.id}}},offers:{weeklyOffers:offers}})+'</script>',store);
-  }catch{return parseICA(await sourceText(store.url),store);}
- }
  if(store.provider==='lidl'){
   const [home,identity]=await Promise.all([sourceText(store.host+'/'),sourceText(store.identityURL)]);
   if(!identity.includes('Järdalavägen 1')||!identity.includes('Linköping'))throw Error('Lidl 门店身份不匹配');

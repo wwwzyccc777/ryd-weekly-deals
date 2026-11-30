@@ -6,7 +6,6 @@ export const STORES = [
  {id:'4193',key:'ryd',name:'Hemköp Ryd',officialName:'Hemköp Linköping Ryd',host:'https://www.hemkop.se',url:'https://www.hemkop.se/erbjudanden/4193',address:'Mårdtorpsgatan 27'},
  {id:'2298',key:'tornby',name:'Willys Tornby',officialName:'Willys Linköping Tornby',host:'https://www.willys.se',url:'https://www.willys.se/erbjudanden/butik?StoreID=2298',address:'Norra Svedengatan 20'},
  {id:'2178',key:'skag',name:'Willys Skäggetorp',officialName:'Willys Linköping Skäggetorp',host:'https://www.willys.se',url:'https://www.willys.se/erbjudanden/butik?StoreID=2178',address:'Skäggetorps Centrum'},
- {id:'1003823',key:'ica',provider:'ica',name:'ICA Maxi Linköping',officialName:'Maxi ICA Stormarknad Linköping',host:'https://www.ica.se',url:'https://www.ica.se/erbjudanden/maxi-ica-stormarknad-linkoping-1003823/',address:'Västra Svedengatan 12',scopeZh:'门店公开优惠；官网只提供截止日期时不推断开始日期',scopeEn:'Public store offers; missing start dates are not inferred'},
  {id:'lidl-linkoping',key:'lidl',provider:'lidl',name:'Lidl Linköping',officialName:'Lidl Linköping · Järdalavägen 1',host:'https://www.lidl.se',url:'https://www.lidl.se/',identityURL:'https://www.lidl.se/s/sv-SE/butiker/linkoeping/jaerdalavaegen-1/',address:'Järdalavägen 1',scopeZh:'官网全国同价活动；不含地区差异报价和个人券',scopeEn:'Official offers with identical prices across Sweden; regional differences and personal coupons excluded'},
  {id:'citygross-3231',key:'citygross',provider:'citygross',name:'City Gross Tornby',officialName:'City Gross Linköping Tornby',host:'https://www.citygross.se',url:'https://www.citygross.se/butiker/linkoping-tornby',address:'Norra Svedengatan 9',scopeZh:'从门店官方宣传册解析商品，保留页码；部分餐饮广告不属于打折促销',scopeEn:'Products parsed from the official store leaflet with page references; catering adverts may not be discounted'}
 ];
@@ -97,12 +96,7 @@ async function fetchStore(store,env,force=false,translator=createTranslator(env)
   if(env.BUCKET)await env.BUCKET.put('stores/'+store.id+'.json',JSON.stringify(data),{httpMetadata:{contentType:'application/json'}});
   memory.set(store.id,data);return data;
  }catch(e){
-  let leaflets=old?.leaflets||[];
-  if(store.provider==='ica'){
-   leaflets=leaflets.filter(leaflet=>leaflet.start<=today()&&leaflet.end>=today());
-   try{leaflets=[await fetchICALeaflet(store)];}catch{/* Retain a previously verified current edition. */}
-  }
-  return {store,items:old?.items||[],leaflets,sourcePages:old?.sourcePages||null,fetchedAt:old?.fetchedAt||null,status:'failed',error:String(e.message||e)};
+  return {store,items:old?.items||[],leaflets:old?.leaflets||[],sourcePages:old?.sourcePages||null,fetchedAt:old?.fetchedAt||null,status:'failed',error:String(e.message||e)};
  }
 }
 export async function collect(env={},force=false){
@@ -110,15 +104,12 @@ export async function collect(env={},force=false){
  const stores=await Promise.all(STORES.map(async s=>env.BUCKET?(await previous(s,env)||{store:s,items:[],fetchedAt:null,status:'failed',error:'尚未同步'}):fetchStore(s,env,force,translator)));
  await translator.save();
  for(const s of stores){s.store=STORES.find(x=>x.id===s.store.id)||s.store;s.items=s.items.map(x=>{const active=!!x.end&&x.end>=today()&&(x.start?x.start<=today():!!x.currentListing);return {...x,zh:reviewedName(x.name,'zh')||x.zh,en:reviewedName(x.name,'en')||x.en,descriptionZh:ZH_DESCRIPTION[x.description]||x.descriptionZh,descriptionEn:EN_DESCRIPTION[x.description]||x.descriptionEn,image:safeImage(x.image),active,...assess({...x,active})};});s.activeCount=s.items.filter(x=>x.active).length;s.stale=!s.fetchedAt||Date.now()-Date.parse(s.fetchedAt)>5*24*60*60*1000;s.translationMissing=s.items.filter(x=>!x.zh).length;s.translationMissingEn=s.items.filter(x=>!x.en).length;}
- for(const s of stores)if(s.store.key==='ica'&&s.status==='failed'){
-  s.leaflets=(s.leaflets||[]).filter(leaflet=>leaflet.start<=today()&&leaflet.end>=today());
- }
  return {stores,checkedAt:new Date().toISOString(),today:today(),storage:env.BUCKET?'persistent':'memory',rules:TARGETS.map(x=>({label:x[4],basis:x[1],threshold:x[2]}))};
 }
 export default {async fetch(request,env={},ctx){
  const path=new URL(request.url).pathname;
  if(path==='/api/citygross-image')return cityImageResponse(request,env);
- if(path==='/api/update')return publicUpdate(request,env);
+ if(path==='/api/update')return publicUpdate(request,env,ctx);
  if(path==='/source.zip'&&request.method==='GET')return SOURCE_ARCHIVE?new Response(Uint8Array.from(atob(SOURCE_ARCHIVE),c=>c.charCodeAt(0)),{headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="ryd-weekly-deals-source.zip"','Cache-Control':'public, max-age=3600'}}):new Response('Source archive not packaged',{status:404});
  if(path==='/api/import'){
   if(request.method!=='POST')return new Response('Method not allowed',{status:405});
@@ -145,10 +136,10 @@ export default {async fetch(request,env={},ctx){
  if(path==='/api/deals'||path==='/api/refresh'){
   if(path==='/api/deals'&&request.method!=='GET')return new Response('Method not allowed',{status:405});
   if(path==='/api/refresh'&&request.method!=='POST')return new Response('请使用 POST',{status:405});
-  if(path==='/api/refresh'&&env.BUCKET)return publicUpdate(request,env);
+  if(path==='/api/refresh'&&env.BUCKET)return publicUpdate(request,env,ctx);
   if(path==='/api/deals'&&env.BUCKET&&new URL(request.url).searchParams.has('checkSource')){
    const data=await collect(env);if(data.stores.some(s=>!s.fetchedAt||Date.now()-Date.parse(s.fetchedAt)>MAX_AGE)){
-    const updated=await publicUpdate(new Request(new URL('/api/update',request.url),{method:'POST'}),env);const result=await updated.json();return Response.json(result.data||await collect(env),{headers:{'Cache-Control':'no-store'}});
+    const updated=await publicUpdate(new Request(new URL('/api/update',request.url),{method:'POST'}),env,ctx);const result=await updated.json();return Response.json(result.data||await collect(env),{headers:{'Cache-Control':'no-store'}});
    }
   }
   try{const data=await collect(env,path==='/api/refresh');return Response.json(data,{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}catch(e){return Response.json({error:'更新失败：'+e.message},{status:502});}
