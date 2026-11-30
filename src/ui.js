@@ -41,7 +41,8 @@ function renderStores(){
  if(!state.data)return;
  $('stores').innerHTML=state.data.stores.map(s=>{
   const failed=s.status==='failed';
-  const status=failed?T('最近同步失败','Latest sync failed'):s.stale?T('等待同步','Awaiting sync'):T('已同步官网','Synced from retailer');
+  const hasCurrentLeaflet=failed&&(s.leaflets||[]).some(b=>b.start<=state.data.today&&b.end>=state.data.today);
+  const status=failed?hasCurrentLeaflet?T('商品更新失败 · 可查看本周宣传册','Offer sync failed · this week’s leaflet is available'):T('最近同步失败','Latest sync failed'):s.stale?T('等待同步','Awaiting sync'):T('已同步官网','Synced from retailer');
   const leaflets=(s.leaflets||[]).map(b=>'<li><a href="'+esc(b.url)+'" target="_blank" rel="noopener">'+esc(b.title)+(b.start?' · '+esc(b.start)+' – '+esc(b.end):'')+'</a></li>').join('');
   return `<article class="store ${s.stale||failed?'stale':''}">
    <div class="store-heading"><h3>${esc(s.store.name)}</h3><span class="store-count">${s.activeCount}<small>${T('条有效优惠','active offers')}</small></span></div>

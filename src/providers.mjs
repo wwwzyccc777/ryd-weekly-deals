@@ -93,7 +93,13 @@ export async function fetchOfficialRaw(store){
   const leaflets=flyers.map(x=>({...parseFlyerDates(x.subTitle,String(x.availableFrom).slice(0,4)),title:x.title,url:x.link}));
   const current=flyers.filter(x=>{const d=parseFlyerDates(x.subTitle,String(x.availableFrom).slice(0,4));return d.start&&d.start<=today()&&d.end>=today();});
   if(!current.length)throw Error('City Gross 没有当前有效的宣传册');
-  const books=[];for(const flyer of current)books.push(await fetchCityBook(flyer,store));
+  const books=[];
+  try{
+   for(const flyer of current)books.push(await fetchCityBook(flyer,store));
+  }catch(error){
+   // Keep the verified retailer links available even when the PDF host fails.
+   throw Object.assign(new Error(error.message,{cause:error}),{leaflets});
+  }
   return {results:books.flatMap(x=>x.results),leaflets:leaflets.map(x=>({...x,...books.find(b=>b.leaflet.url===x.url)?.leaflet}))};
  }
  const identity=await getJSON(store.host+'/axfood/rest/store/'+store.id);if(identity.name!==store.officialName||String(identity.storeId)!==store.id)throw Error('门店身份验证失败');

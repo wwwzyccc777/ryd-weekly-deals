@@ -4,7 +4,7 @@ import worker,{STORES,today} from '../worker/index.js';
 import {lidlHTML} from './test-providers.mjs';
 const f=JSON.parse(readFileSync(new URL('./fixtures/providers.json',import.meta.url),'utf8'));
 const objects=new Map();let serial=0,sourceFetches=0;const env={BUCKET:{get:async key=>objects.has(key)?{etag:objects.get(key).etag,body:objects.get(key).value,json:async()=>JSON.parse(objects.get(key).value)}:null,put:async(key,value,options={})=>{const old=objects.get(key);if(options.onlyIf instanceof Headers&&options.onlyIf.get('If-None-Match')==='*'&&old)return null;if(options.onlyIf?.etagMatches&&old?.etag!==options.onlyIf.etagMatches)return null;const next={value,etag:String(++serial)};objects.set(key,next);return next;},delete:async key=>objects.delete(key)}};
-const realFetch=globalThis.fetch;let breakRyd=false,translationFetches=0;
+const realFetch=globalThis.fetch;let breakRyd=false,breakCity=false,translationFetches=0;
 globalThis.fetch=async(url,options)=>{
  if(new URL(url).pathname==='/translate_a/t'){translationFetches++;const lang=new URL(url).searchParams.get('tl');return Response.json(new URLSearchParams(options.body).getAll('q').map(t=>(lang==='en'?'Translated ':'翻译 ')+t));}
  sourceFetches++;assert.ok(options.headers['User-Agent']);const u=new URL(url);
@@ -16,8 +16,9 @@ globalThis.fetch=async(url,options)=>{
  if(u.hostname==='www.citygross.se'){
   if(u.pathname.endsWith('/stores'))return Response.json([{data:{id:9097,siteId:168,storeName:'Linköping Tornby'}}]);
   if(u.pathname.endsWith('/storeNumber'))return Response.json({storeNumber:3231});
-  const [y,m,d]=today().split('-');return Response.json([{...f.citygross[0],availableFrom:today(),subTitle:`Priser ${Number(d)}/${Number(m)} till ${Number(d)}/${Number(m)}`}]);
+  const [y,m,d]=today().split('-');return Response.json([{...f.citygross[0],link:breakCity?'https://online.flippingbook.com/view/123456/':f.citygross[0].link,availableFrom:today(),subTitle:`Priser ${Number(d)}/${Number(m)} till ${Number(d)}/${Number(m)}`}]);
  }
+ if(u.hostname==='online.flippingbook.com'&&breakCity)return new Response('unavailable',{status:403});
  if(u.hostname==='online.flippingbook.com')return new Response("ContentRoot: 'https://d123.cloudfront.net/test/'\nPrivateContentRoot: 'https://d123.cloudfront.net/test-private/'\nvar initialPolicies = "+JSON.stringify([{PathPrefix:'://d123.cloudfront.net/',Policy:'public-test',Signature:'public-test',KeyId:'public-test'}])+';');
  if(u.hostname==='d123.cloudfront.net'){
   if(u.pathname.endsWith('.webp'))return new Response(new TextEncoder().encode('RIFF0000WEBPtest'));
@@ -50,5 +51,7 @@ try{
  // Expire the previous check and exercise failed-source retention rather than empty replacement.
  const job=JSON.parse(objects.get('updates/current.json').value);job.requestedAt=new Date(Date.now()-11*60*1000).toISOString();objects.set('updates/current.json',{value:JSON.stringify(job),etag:String(++serial)});breakRyd=true;
  const failed=await (await worker.fetch(req(),env)).json();assert.equal(failed.job.state,'failed');const ryd=failed.data.stores.find(s=>s.store.key==='ryd');assert.equal(ryd.status,'failed');assert.equal(ryd.items[0].name,'Never seen this week');assert.ok(failed.data.stores.filter(s=>s.store.key!=='ryd').every(s=>s.status==='live'));
+ const retryJob=JSON.parse(objects.get('updates/current.json').value);retryJob.requestedAt=new Date(Date.now()-11*60000).toISOString();objects.set('updates/current.json',{value:JSON.stringify(retryJob),etag:String(++serial)});breakRyd=false;breakCity=true;
+ const partial=await(await worker.fetch(req(),env)).json();const savedCity=partial.data.stores.find(s=>s.store.key==='citygross');assert.equal(savedCity.status,'failed');assert.equal(savedCity.fetchedAt,failed.data.stores.find(s=>s.store.key==='citygross').fetchedAt);assert.equal(savedCity.items.length,12);assert.equal(savedCity.leaflets[0].start,today());assert.equal(savedCity.leaflets[0].parsedProducts,undefined);
  console.log('Five-source cloud sync, persistence, cooldown, cross-origin rejection, signed imports and failed-source retention passed.');
 }finally{globalThis.fetch=realFetch;}

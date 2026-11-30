@@ -96,7 +96,7 @@ async function fetchStore(store,env,force=false,translator=createTranslator(env)
   if(env.BUCKET)await env.BUCKET.put('stores/'+store.id+'.json',JSON.stringify(data),{httpMetadata:{contentType:'application/json'}});
   memory.set(store.id,data);return data;
  }catch(e){
-  return {store,items:old?.items||[],leaflets:old?.leaflets||[],sourcePages:old?.sourcePages||null,fetchedAt:old?.fetchedAt||null,status:'failed',error:String(e.message||e)};
+  return {store,items:old?.items||[],leaflets:e.leaflets||old?.leaflets||[],sourcePages:old?.sourcePages||null,fetchedAt:old?.fetchedAt||null,status:'failed',error:String(e.message||e)};
  }
 }
 export async function collect(env={},force=false){

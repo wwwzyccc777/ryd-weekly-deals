@@ -4,7 +4,14 @@ export async function loadCityPublication(url){
  if(!/^https:\/\/online\.flippingbook\.com\/view\/\d+\/$/.test(url))throw Error('宣传册地址无效');
  const cached=publications.get(url);if(cached&&Date.now()-cached.at<240000)return cached.promise;
  const promise=(async()=>{
-  const r=await fetch(url,{headers:publicHeaders,signal:AbortSignal.timeout(25000)});if(!r.ok)throw Error('宣传册 HTTP '+r.status);
+  const options={headers:publicHeaders,signal:AbortSignal.timeout(25000)};
+  let r=await fetch(url,options);
+  if(r.status===403||r.status>=500){
+   await r.body?.cancel();
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   r=await fetch(url,options);
+  }
+  if(!r.ok)throw Error('宣传册 HTTP '+r.status);
   const html=await r.text(),root=html.match(/\bContentRoot:\s*'([^']+)'/)?.[1],privateRoot=html.match(/PrivateContentRoot:\s*'([^']+)'/)?.[1];
   const m=html.match(/(?:var|let|const) initialPolicies\s*=\s*([\s\S]*?);/);
   if(!root||!privateRoot||!m||![root,privateRoot].every(u=>/^https:\/\/d[\w]+\.cloudfront\.net\/[\w/-]+\/$/.test(u)))throw Error('宣传册公开资源格式已变化');
